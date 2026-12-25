@@ -1,0 +1,546 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#1f2937">
+<link rel="manifest" href="manifest.json">
+<title>Agenda Salone</title>
+<style>
+  :root{--bg:#f7f5f2;--card:#ffffff;--ink:#1f2937;--muted:#6b7280;--accent:#b45309;--line:#e5e7eb;--free:#ecfdf5;--busy:#fde68a;--field:#ffffff;--field-ink:#1f2937}
+  @media (prefers-color-scheme:dark){:root{--bg:#111827;--card:#1f2937;--ink:#f9fafb;--muted:#9ca3af;--accent:#f59e0b;--line:#374151;--free:#064e3b;--busy:#78350f;--field:#374151;--field-ink:#f9fafb}}
+  [hidden]{display:none!important}
+  *{box-sizing:border-box}
+  body{margin:0;font-family:system-ui,-apple-system,sans-serif;background:var(--bg);color:var(--ink)}
+  header{position:sticky;top:0;z-index:3;background:var(--card);border-bottom:1px solid var(--line);padding:10px 14px;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+  h1{font-size:17px;margin:0} h2{font-size:17px;margin:0 0 6px} h3{margin:16px 0 6px;font-size:15px}
+  nav{display:flex;gap:6px;flex-wrap:wrap;padding:8px 14px;background:var(--card);border-bottom:1px solid var(--line);position:sticky;top:50px;z-index:2}
+  button{font:inherit;border:1px solid var(--line);background:var(--card);color:var(--card-ink);padding:7px 11px;border-radius:9px;cursor:pointer}
+  button:disabled{opacity:.5;cursor:default}
+  button.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+  button.on{background:var(--card-ink);color:var(--card)}
+  button.danger{color:#b91c1c}
+  input,select{font:inherit;width:100%;padding:9px;border:1px solid var(--line);border-radius:9px;background:var(--field);color:var(--field-ink)}
+  input::placeholder{color:var(--muted);opacity:1}
+  input[type=color]{height:42px;padding:3px}
+  input[type=checkbox]{width:auto}
+  label{display:block;font-size:13px;color:var(--muted);margin:10px 0 4px}
+  label.chk{display:flex;gap:8px;align-items:center;margin:6px 0;color:var(--ink);font-size:15px}
+  .view{padding:12px 14px 90px}
+  .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px;margin-bottom:8px}
+  .muted{color:var(--muted);font-size:13px}
+  header,nav,.ch,.card{color:var(--card-ink)}
+  .grid{display:grid;grid-template-columns:52px repeat(var(--cols),minmax(110px,1fr))}
+  .ch{text-align:center;font-weight:700;padding:6px 2px;background:var(--card);border-bottom:1px solid var(--line);position:sticky;top:0}
+  .tm{font-size:11px;color:var(--muted);padding:4px 2px;border-top:1px solid var(--line)}
+  .sl{min-height:40px;border-top:1px solid var(--line);border-left:1px solid var(--line);padding:2px}
+  .sl.free{background:var(--free);cursor:pointer}
+  .ap{background:var(--busy);color:var(--busy-ink);border-radius:7px;padding:3px 5px;font-size:12px;margin-bottom:2px;line-height:1.25;cursor:pointer}
+  .modal{position:fixed;inset:0;background:rgba(0,0,0,.45);display:none;align-items:flex-end;justify-content:center;z-index:9}
+  .modal.open{display:flex}
+  .sheet{background:var(--card);color:var(--card-ink);width:100%;max-width:560px;border-radius:16px 16px 0 0;padding:16px;max-height:92vh;overflow:auto}
+  #busy{position:fixed;bottom:12px;left:50%;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:6px 12px;border-radius:9px;font-size:13px;display:none}
+</style>
+</head>
+<body>
+
+<div id="login" class="view" hidden><div class="card" id="loginBox" style="max-width:380px;margin:30px auto"></div></div>
+<div id="noSalon" class="view" hidden><div class="card" id="noSalonBox" style="max-width:420px;margin:30px auto"></div></div>
+
+<div id="app" hidden>
+  <header>
+    <h1 id="title">Agenda Salone</h1>
+    <div class="row"><span class="muted" id="who"></span><button id="logout">Esci</button></div>
+  </header>
+  <nav id="tabs"></nav>
+  <main id="main" class="view"></main>
+</div>
+
+<div class="modal" id="modal"><div class="sheet" id="sheet"></div></div>
+<div id="busy">Salvataggio…</div>
+
+<script type="module">
+import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
+
+const sb = createClient('https://wpdixjyhlnucfkhlmssx.supabase.co', 'sb_publishable_LZ4VSE9lz-ygs4ygIH8GAA_ys7Mwc1f');
+
+const $ = id => document.getElementById(id);
+const ROLE = { proprietario:'Proprietario', admin:'Amministratore di sede', operatore:'Operatore' };
+const PAL = {
+  light: { bg:'#f7f5f2', card:'#ffffff', ink:'#1f2937', muted:'#6b7280', line:'#e5e7eb', field:'#ffffff', free:'#ecfdf5', busy:'#fde68a', accent:'#b45309' },
+  dark:  { bg:'#111827', card:'#1f2937', ink:'#f9fafb', muted:'#9ca3af', line:'#374151', field:'#374151', free:'#064e3b', busy:'#78350f', accent:'#f59e0b' }
+};
+// luminosità relativa di un colore esadecimale (0 = nero, 1 = bianco)
+function lum(hex) {
+  const n = parseInt(hex.slice(1), 16);
+  const c = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map(v => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); });
+  return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+}
+// testo scuro su sfondi chiari, testo chiaro su sfondi scuri
+const inkFor = hex => lum(hex) > 0.4 ? '#1f2937' : '#f9fafb';
+const currentMode = t => t.mode === 'auto' ? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : t.mode;
+const START = 9, END = 19, STEP = 30;
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const dayStr = d => d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0');
+const toMin = t => { const [h, m] = t.split(':').map(Number); return h * 60 + m; };
+const fromMin = n => String(Math.floor(n/60)).padStart(2,'0') + ':' + String(n%60).padStart(2,'0');
+function timeList() { const o = []; for (let m = START*60; m < END*60; m += STEP) o.push(fromMin(m)); return o; }
+const covers = (a, t) => toMin(a.time) <= toMin(t) && toMin(t) < toMin(a.time) + a.min;
+const busy = on => $('busy').style.display = on ? 'block' : 'none';
+
+let ctx = null;          // { user, salon, role, opId, operators, clients, services }
+let day = dayStr(new Date());
+let cur = 'agenda';
+let clientQ = '';
+
+const isManager = () => !!ctx && (ctx.role === 'proprietario' || ctx.role === 'admin');
+const canBookOp = id => isManager() || ctx.opId === id;
+const visibleOps = () => (isManager() || ctx.salon.perms.seeColleagues) ? ctx.operators : ctx.operators.filter(o => o.id === ctx.opId);
+const theme = () => ({ mode: 'auto', ...(ctx?.salon?.theme || {}) });
+function applyTheme() {
+  const t = theme(), p = PAL[currentMode(t)], s = document.documentElement.style;
+  const card = t.header || p.card, free = t.free || p.free, busy = t.busy || p.busy, accent = t.accent || p.accent;
+  s.setProperty('--bg', p.bg); s.setProperty('--ink', p.ink); s.setProperty('--muted', p.muted); s.setProperty('--line', p.line);
+  s.setProperty('--field', p.field); s.setProperty('--field-ink', p.ink);
+  s.setProperty('--card', card); s.setProperty('--card-ink', inkFor(card));
+  s.setProperty('--free', free); s.setProperty('--busy', busy); s.setProperty('--busy-ink', inkFor(busy));
+  s.setProperty('--accent', accent); s.setProperty('--accent-ink', inkFor(accent));
+}
+
+/* ---------- caricamento ---------- */
+async function loadContext() {
+  const { data: { user } } = await sb.auth.getUser();
+  if (!user) return null;
+  const { data: mem } = await sb.from('memberships').select('salon_id, role, operator_id').eq('user_id', user.id).maybeSingle();
+  if (!mem) return { user, salon: null };
+  const sid = mem.salon_id;
+  const [salon, ops, clients, services] = await Promise.all([
+    sb.from('salons').select('id, name, perms, theme').eq('id', sid).single(),
+    sb.from('operators').select('id, name').eq('salon_id', sid).order('name'),
+    sb.from('clients').select('id, name, phone, notes').eq('salon_id', sid).order('name'),
+    sb.from('services').select('id, name, gender, min, active').eq('salon_id', sid).order('name')
+  ]);
+  return { user, salon: salon.data, role: mem.role, opId: mem.operator_id,
+    operators: ops.data || [], clients: clients.data || [], services: services.data || [] };
+}
+async function refresh() { ctx = await loadContext(); }
+async function loadAppts(date) {
+  const { data, error } = await sb.from('appointments')
+    .select('id, date, starts_at, duration_min, services, note, operator_id, client_id, clients(name)')
+    .eq('salon_id', ctx.salon.id).eq('date', date);
+  if (error) { alert(error.message); return []; }
+  return (data || []).map(a => ({ id: a.id, date: a.date, time: a.starts_at.slice(0,5), min: a.duration_min,
+    op: a.operator_id, services: a.services || [], note: a.note || '', clientName: a.clients?.name || '—' }));
+}
+
+/* ---------- accesso ---------- */
+function showLogin(msg) {
+  $('login').hidden = false; $('app').hidden = true; $('noSalon').hidden = true;
+  $('loginBox').innerHTML = `<h2>Accedi</h2>
+    <label>Email</label><input id="lEmail" type="email" autocomplete="username">
+    <label>Password</label><input id="lPass" type="password" autocomplete="current-password">
+    <div class="row" style="justify-content:flex-end;margin-top:14px"><button id="regBtn">Crea account</button><button class="primary" id="loginBtn">Entra</button></div>
+    ${msg ? `<p class="muted">${esc(msg)}</p>` : ''}`;
+  $('loginBtn').onclick = async () => {
+    busy(true);
+    const { error } = await sb.auth.signInWithPassword({ email: $('lEmail').value.trim(), password: $('lPass').value });
+    busy(false);
+    if (error) { alert('Accesso non riuscito: ' + error.message); return; }
+    boot();
+  };
+  $('regBtn').onclick = async () => {
+    busy(true);
+    const { data, error } = await sb.auth.signUp({ email: $('lEmail').value.trim(), password: $('lPass').value });
+    busy(false);
+    if (error) { alert('Registrazione non riuscita: ' + error.message); return; }
+    if (data.session) boot(); else showLogin('Account creato. Ora puoi entrare.');
+  };
+}
+function showNoSalon() {
+  $('login').hidden = true; $('app').hidden = true; $('noSalon').hidden = false;
+  $('noSalonBox').innerHTML = `<h2>Account senza salone</h2>
+    <p class="muted">Se sei il proprietario, crea il tuo salone. Se sei un operatore, chiedi al proprietario di aggiungerti con la tua email.</p>
+    <label>Nome del salone</label><input id="sName">
+    <div class="row" style="justify-content:space-between;margin-top:14px"><button id="outBtn">Esci</button><button class="primary" id="mkSalon">Crea salone</button></div>`;
+  $('outBtn').onclick = async () => { await sb.auth.signOut(); boot(); };
+  $('mkSalon').onclick = async () => {
+    busy(true);
+    const { error } = await sb.rpc('create_salon', { p_name: $('sName').value.trim() });
+    busy(false);
+    if (error) { alert(error.message); return; }
+    boot();
+  };
+}
+async function boot() {
+  ctx = await loadContext();
+  if (!ctx) return showLogin();
+  if (!ctx.salon) return showNoSalon();
+  $('login').hidden = true; $('noSalon').hidden = true; $('app').hidden = false;
+  $('title').textContent = ctx.salon.name;
+  $('who').textContent = ctx.user.email + ' · ' + ROLE[ctx.role];
+  $('logout').onclick = async () => { await sb.auth.signOut(); ctx = null; boot(); };
+  applyTheme();
+  const tabs = [['agenda','Agenda'], ['clienti','Clienti']];
+  if (isManager()) tabs.push(['servizi','Servizi'], ['impostazioni','Impostazioni']);
+  if (!isManager() && (cur === 'servizi' || cur === 'impostazioni')) cur = 'agenda';
+  $('tabs').innerHTML = tabs.map(([k, l]) => `<button data-t="${k}">${l}</button>`).join('');
+  document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => show(b.dataset.t));
+  show(cur);
+}
+async function show(t) {
+  cur = t;
+  document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.t === t));
+  const views = { agenda: renderAgenda, clienti: renderClients, servizi: renderServices, impostazioni: renderSettings };
+  await views[t]();
+}
+async function reload() { await refresh(); applyTheme(); await show(cur); }
+
+/* ---------- finestra ---------- */
+const modal = $('modal');
+function openSheet(html) { $('sheet').innerHTML = html; modal.classList.add('open'); }
+function closeSheet() { modal.classList.remove('open'); }
+modal.onclick = e => { if (e.target === modal) closeSheet(); };
+
+/* ---------- agenda ---------- */
+async function renderAgenda() {
+  const ops = visibleOps();
+  const aps = await loadAppts(day);
+  $('main').innerHTML = `<div class="row" style="margin-bottom:10px">
+      <input type="date" id="dPick" value="${day}" style="width:auto">
+      <button id="dToday">Oggi</button>
+      <button class="primary" id="newAp">+ Appuntamento</button>
+      <button id="voice" title="Dettatura">🎤</button></div>
+    <div class="card" style="padding:0;overflow:auto"><div class="grid" id="g" style="--cols:${Math.max(ops.length,1)};min-width:${ops.length*110+52}px"></div></div>
+    <p class="muted">Tocca una casella libera per prenotare, o un appuntamento per i dettagli.</p>`;
+  const g = $('g');
+  g.innerHTML = '<div class="ch"></div>' + ops.map(o => `<div class="ch">${esc(o.name)}</div>`).join('');
+  timeList().forEach(t => {
+    g.insertAdjacentHTML('beforeend', `<div class="tm">${t}</div>`);
+    ops.forEach(o => {
+      const starts = aps.filter(a => a.op === o.id && a.time === t);
+      const inside = aps.some(a => a.op === o.id && a.time !== t && covers(a, t));
+      const cell = document.createElement('div');
+      if (starts.length) {
+        cell.className = 'sl';
+        starts.forEach(a => {
+          const b = document.createElement('div'); b.className = 'ap';
+          b.innerHTML = `<b>${esc(a.clientName)}</b><br><span class="muted">${esc(a.services.join(', '))}${a.note ? ' · ' + esc(a.note) : ''}</span>`;
+          b.onclick = () => apDetail(a, aps);
+          cell.appendChild(b);
+        });
+      } else if (inside) {
+        cell.className = 'sl';
+      } else {
+        cell.className = 'sl free';
+        if (canBookOp(o.id)) cell.onclick = () => openBooking(o.id, t, aps);
+      }
+      g.appendChild(cell);
+    });
+  });
+  $('dPick').onchange = e => { day = e.target.value || day; renderAgenda(); };
+  $('dToday').onclick = () => { day = dayStr(new Date()); renderAgenda(); };
+  $('newAp').onclick = () => openBooking(null, null, aps);
+  $('voice').onclick = () => dictate(aps);
+}
+function dictate(aps) { openBooking(null, null, aps, true); }
+
+/* ---------- dettatura vocale ---------- */
+const STOPW = ['alle', 'ore', 'nota', 'note', 'dettagli', 'dettaglio', 'poi', 'con', 'per', 'di', 'cliente'];
+const cap = s => s.replace(/\b\w/g, c => c.toUpperCase());
+// Dal testo dettato ricava cliente, servizi, orario e note
+function parseVoice(raw) {
+  const text = raw.toLowerCase().replace(/[,;!?]/g, ' ').replace(/\s+/g, ' ').trim()
+    .replace(/\s+(chiudi|chiudere|fine)$/, '');
+  const hit = ctx.services.filter(s => s.active && (' ' + text + ' ').includes(' ' + s.name.toLowerCase() + ' '));
+  const firstWords = hit.map(s => s.name.toLowerCase().split(' ')[0]);
+  const body = text.replace(/^(prenotazione|prenota|appuntamento)\s*/, '').replace(/^(per|di|il|la|cliente)\s+/, '');
+  const words = body.split(' ');
+  const cut = words.findIndex(w => STOPW.includes(w) || firstWords.includes(w));
+  const name = cap((cut < 0 ? words : words.slice(0, cut)).join(' ').trim());
+  const ni = text.search(/\b(nota|note|dettagli|dettaglio)\b/);
+  const note = ni < 0 ? '' : (() => { const n = text.slice(ni).replace(/^(nota|note|dettagli|dettaglio)\s*/, ''); return n.charAt(0).toUpperCase() + n.slice(1); })();
+  let time = null;
+  const tm = text.match(/\b(?:alle|ore)\s+(\d{1,2})(?:[:.](\d{2}))?\b/);
+  if (tm) {
+    const slot = Math.floor((Number(tm[1]) * 60 + Number(tm[2] || 0)) / STEP) * STEP;
+    if (slot >= START * 60 && slot < END * 60) time = fromMin(slot);
+  }
+  const low = name.toLowerCase();
+  let client = low ? ctx.clients.find(c => c.name.toLowerCase() === low) : null;
+  if (!client && low) {
+    const m = ctx.clients.filter(c => c.name.toLowerCase().split(' ').includes(low));
+    if (m.length === 1) client = m[0];
+  }
+  return { name, client: client || null, services: hit.map(s => s.id), note, time };
+}
+// Ascolta dal microfono e passa il testo riconosciuto a onText
+function listen(onText) {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) { alert('La dettatura non è disponibile su questo browser. Compila i campi a mano.'); return; }
+  const r = new SR(); r.lang = 'it-IT'; r.interimResults = true; r.continuous = false;
+  let heard = '', failed = false;
+  r.onresult = e => { heard = Array.from(e.results).map(x => x[0].transcript).join(' '); $('bTr').textContent = heard; };
+  r.onerror = e => { failed = true; $('bMic').classList.remove('on'); $('bTr').textContent = 'Microfono: ' + e.error + '. Controlla il permesso del browser.'; };
+  r.onend = () => {
+    $('bMic').classList.remove('on');
+    if (heard.trim()) onText(heard.trim());
+    else if (!failed) $('bTr').textContent = 'Non ho sentito nulla, riprova.';
+  };
+  $('bTr').textContent = 'Ascolto… parla ora';
+  $('bMic').classList.add('on');
+  r.start();
+}
+
+function openBooking(opId, time, aps, listenNow = false) {
+  const bookable = ctx.operators.filter(o => canBookOp(o.id));
+  if (!bookable.length) { alert('Nessun operatore disponibile per te'); return; }
+  if (!opId || !canBookOp(opId)) opId = bookable[0].id;
+  const svc = ctx.services.filter(s => s.active);
+  const pick = g => svc.filter(s => s.gender === g).map(s =>
+    `<label class="chk"><input type="checkbox" class="sv" value="${s.id}"> ${esc(s.name)} <span class="muted">(${s.min} min)</span></label>`).join('')
+    || '<div class="muted">Nessuno attivo</div>';
+  openSheet(`<h2>Nuovo appuntamento</h2>
+    <div class="row"><button id="bMic">🎤 Detta prenotazione</button><span class="muted" id="bTr"></span></div>
+    <div class="card" id="bSum" hidden style="margin-top:10px"></div>
+    <label>Cliente</label>
+    <select id="bClient"><option value="">— nuovo cliente —</option>${ctx.clients.map(c => `<option value="${c.id}">${esc(c.name)}${c.phone ? ' · ' + esc(c.phone) : ''}</option>`).join('')}</select>
+    <label>Nome (solo se nuovo)</label><input id="bName">
+    <label>Telefono (solo se nuovo)</label><input id="bPhone" inputmode="tel">
+    <label>Operatore</label>
+    <select id="bOp">${bookable.map(o => `<option value="${o.id}" ${o.id === opId ? 'selected' : ''}>${esc(o.name)}</option>`).join('')}</select>
+    <label>Data</label><input type="date" id="bDate" value="${day}">
+    <label>Orario</label>
+    <select id="bTime">${timeList().map(t => `<option ${t === time ? 'selected' : ''}>${t}</option>`).join('')}</select>
+    <label>Servizi</label>
+    <div class="muted">Uomo</div>${pick('uomo')}
+    <div class="muted" style="margin-top:6px">Donna</div>${pick('donna')}
+    <label>Note</label><input id="bNote">
+    <div class="row" style="justify-content:flex-end;margin-top:14px"><button id="bCancel">Annulla</button><button class="primary" id="bSave">Salva</button></div>`);
+
+  // riepilogo: si aggiorna da solo quando il parrucchiere corregge un campo
+  function renderSum() {
+    const picked = [...document.querySelectorAll('.sv:checked')].map(i => svc.find(s => s.id === i.value)).filter(Boolean);
+    const cid = $('bClient').value;
+    const cl = cid ? (ctx.clients.find(c => c.id === cid)?.name || '') + ' (scheda esistente)'
+                   : ($('bName').value.trim() || '—') + ' (nuovo cliente)';
+    const op = $('bOp').selectedOptions[0]?.text || '';
+    const min = picked.reduce((n, s) => n + s.min, 0);
+    $('bSum').innerHTML = `<b>Riepilogo</b>
+      <div>Cliente: ${esc(cl)}</div>
+      <div>Operatore: ${esc(op)}</div>
+      <div>Data e ora: ${esc($('bDate').value)} alle ${esc($('bTime').value)}</div>
+      <div>Servizi: ${esc(picked.map(s => s.name).join(', ') || 'nessuno')} (${min} min)</div>
+      ${$('bNote').value.trim() ? `<div>Note: ${esc($('bNote').value.trim())}</div>` : ''}
+      <p class="muted" style="margin:6px 0 0">Controlla e conferma. Se qualcosa non va, correggi i campi o ripeti la dettatura.</p>`;
+  }
+  // dopo la dettatura compila i campi e mostra il riepilogo
+  function applyVoice(text) {
+    const v = parseVoice(text);
+    $('bTr').textContent = '“' + text + '”';
+    $('bClient').value = v.client ? v.client.id : '';
+    $('bName').value = v.client ? '' : v.name;
+    if (v.time) $('bTime').value = v.time;
+    if (v.note) $('bNote').value = v.note;
+    document.querySelectorAll('.sv').forEach(i => i.checked = v.services.includes(i.value));
+    $('bSum').hidden = false;
+    $('bSave').textContent = 'Conferma e salva';
+    renderSum();
+  }
+  const refreshSum = () => { if ($('bSum') && !$('bSum').hidden) renderSum(); };
+  $('sheet').oninput = refreshSum;
+  $('sheet').onchange = refreshSum;
+
+  $('bMic').onclick = () => listen(applyVoice);
+  $('bCancel').onclick = closeSheet;
+  if (listenNow) listen(applyVoice);
+  $('bSave').onclick = async () => {
+    const picked = [...document.querySelectorAll('.sv:checked')].map(i => svc.find(s => s.id === i.value)).filter(Boolean);
+    if (!picked.length) { alert('Scegli almeno un servizio'); return; }
+    const min = picked.reduce((n, s) => n + s.min, 0);
+    const date = $('bDate').value, t = $('bTime').value, op = $('bOp').value, start = toMin(t);
+    if (!date) { alert('Scegli la data'); return; }
+    if (start + min > END * 60) { alert("Il servizio esce dall'orario di lavoro"); return; }
+    const dayAps = date === day ? aps : await loadAppts(date);
+    if (dayAps.some(a => a.op === op && toMin(a.time) < start + min && start < toMin(a.time) + a.min)) {
+      alert('Orario già occupato per questo operatore'); return;
+    }
+    busy(true);
+    let clientId = $('bClient').value;
+    if (!clientId) {
+      const name = $('bName').value.trim();
+      if (!name) { busy(false); alert('Inserisci il nome del cliente'); return; }
+      const { data, error } = await sb.from('clients').insert({ salon_id: ctx.salon.id, name, phone: $('bPhone').value.trim() }).select('id').single();
+      if (error) { busy(false); alert(error.message); return; }
+      clientId = data.id;
+    }
+    const { error } = await sb.from('appointments').insert({ salon_id: ctx.salon.id, operator_id: op, client_id: clientId,
+      date, starts_at: t, duration_min: min, services: picked.map(s => s.name), note: $('bNote').value.trim() });
+    busy(false);
+    if (error) { alert(error.message); return; }
+    closeSheet(); day = date; reload();
+  };
+}
+
+function apDetail(a) {
+  const op = ctx.operators.find(o => o.id === a.op);
+  const canDel = isManager() || ctx.opId === a.op;
+  openSheet(`<h2>${esc(a.clientName)}</h2>
+    <p class="muted">${a.date} · ore ${a.time} · ${esc(op ? op.name : '')}</p>
+    <p>${esc(a.services.join(', '))} (${a.min} min)</p>
+    ${a.note ? `<p class="muted">${esc(a.note)}</p>` : ''}
+    <div class="row" style="justify-content:space-between;margin-top:14px">
+      ${canDel ? '<button class="danger" id="apDel">Elimina</button>' : '<span></span>'}
+      <button id="apClose">Chiudi</button></div>`);
+  $('apClose').onclick = closeSheet;
+  if (canDel) $('apDel').onclick = async () => {
+    if (!confirm("Eliminare l'appuntamento?")) return;
+    const { error } = await sb.from('appointments').delete().eq('id', a.id);
+    if (error) { alert(error.message); return; }
+    closeSheet(); reload();
+  };
+}
+
+/* ---------- clienti ---------- */
+function clientList() {
+  const q = clientQ.toLowerCase();
+  return ctx.clients.filter(c => (c.name + ' ' + (c.phone || '')).toLowerCase().includes(q))
+    .map(c => `<div class="card" data-c="${c.id}" style="cursor:pointer"><b>${esc(c.name)}</b> <span class="muted">${esc(c.phone || '')}</span>
+      ${c.notes ? `<div class="muted">${esc(c.notes)}</div>` : ''}</div>`).join('') || '<p class="muted">Nessun cliente.</p>';
+}
+async function renderClients() {
+  $('main').innerHTML = `<div class="row" style="margin-bottom:10px">
+      <input id="cq" placeholder="Cerca per nome o telefono" value="${esc(clientQ)}">
+      <button class="primary" id="cNew">+ Cliente</button></div>
+    <div id="cl">${clientList()}</div>`;
+  $('cq').oninput = e => { clientQ = e.target.value; $('cl').innerHTML = clientList(); };
+  $('cNew').onclick = () => editClient(null);
+  $('cl').onclick = e => { const c = e.target.closest('[data-c]'); if (c) editClient(c.dataset.c); };
+}
+function editClient(id) {
+  const c = (id && ctx.clients.find(x => x.id === id)) || { name: '', phone: '', notes: '' };
+  openSheet(`<h2>${id ? 'Scheda cliente' : 'Nuovo cliente'}</h2>
+    <label>Nome e cognome</label><input id="ccName" value="${esc(c.name)}">
+    <label>Telefono</label><input id="ccPhone" inputmode="tel" value="${esc(c.phone || '')}">
+    <label>Note</label><input id="ccNotes" value="${esc(c.notes || '')}">
+    <div class="row" style="justify-content:space-between;margin-top:14px">
+      ${id ? '<button class="danger" id="ccDel">Elimina</button>' : '<span></span>'}
+      <div class="row"><button id="ccCancel">Annulla</button><button class="primary" id="ccSave">Salva</button></div></div>`);
+  $('ccCancel').onclick = closeSheet;
+  $('ccSave').onclick = async () => {
+    const name = $('ccName').value.trim();
+    if (!name) { alert('Inserisci il nome'); return; }
+    const data = { name, phone: $('ccPhone').value.trim(), notes: $('ccNotes').value.trim() };
+    const res = id ? await sb.from('clients').update(data).eq('id', id)
+                   : await sb.from('clients').insert({ ...data, salon_id: ctx.salon.id });
+    if (res.error) { alert(res.error.message); return; }
+    closeSheet(); reload();
+  };
+  if (id) $('ccDel').onclick = async () => {
+    if (!confirm('Eliminare il cliente? Gli appuntamenti restano in agenda.')) return;
+    const { error } = await sb.from('clients').delete().eq('id', id);
+    if (error) { alert(error.message); return; }
+    closeSheet(); reload();
+  };
+}
+
+/* ---------- servizi (gestione) ---------- */
+function renderServices() {
+  const group = g => ctx.services.filter(s => s.gender === g).map(s => `<div class="card row" style="justify-content:space-between">
+      <label class="chk" style="margin:0"><input type="checkbox" data-sid="${s.id}" data-k="active" ${s.active ? 'checked' : ''}> ${esc(s.name)}</label>
+      <span class="row"><input type="number" min="5" step="5" data-sid="${s.id}" data-k="min" value="${s.min}" style="width:86px"> <span class="muted">min</span>
+      <button class="danger" data-del="${s.id}">✕</button></span></div>`).join('');
+  $('main').innerHTML = `<div id="svc">
+    <p class="muted">Gli interruttori decidono quali servizi compaiono in agenda.</p>
+    <h3>Uomo</h3>${group('uomo')}
+    <h3>Donna</h3>${group('donna')}
+    <h3>Nuovo servizio</h3>
+    <div class="card"><input id="nsName" placeholder="Nome del servizio">
+      <div class="row" style="margin-top:8px"><select id="nsG" style="width:auto"><option value="donna">Donna</option><option value="uomo">Uomo</option></select>
+      <input id="nsMin" type="number" min="5" step="5" value="30" style="width:110px"><button class="primary" id="nsAdd">Aggiungi</button></div></div></div>`;
+  const wrap = $('svc');
+  wrap.onchange = async e => {
+    const t = e.target; if (!t.dataset.sid) return;
+    const patch = t.dataset.k === 'active' ? { active: t.checked } : { min: Math.max(5, parseInt(t.value, 10) || 30) };
+    const { error } = await sb.from('services').update(patch).eq('id', t.dataset.sid);
+    if (error) alert(error.message); else refresh();
+  };
+  wrap.onclick = async e => {
+    const id = e.target.dataset.del; if (!id) return;
+    if (!confirm('Eliminare il servizio?')) return;
+    const { error } = await sb.from('services').delete().eq('id', id);
+    if (error) alert(error.message); else reload();
+  };
+  $('nsAdd').onclick = async () => {
+    const name = $('nsName').value.trim();
+    if (!name) { alert('Inserisci il nome'); return; }
+    const { error } = await sb.from('services').insert({ salon_id: ctx.salon.id, name, gender: $('nsG').value,
+      min: parseInt($('nsMin').value, 10) || 30, active: true });
+    if (error) alert(error.message); else reload();
+  };
+}
+
+/* ---------- impostazioni (gestione) ---------- */
+function renderSettings() {
+  const t = theme();
+  const ops = ctx.operators.map(o => `<div class="card row" style="justify-content:space-between"><b>${esc(o.name)}</b>
+      <button class="danger" data-opdel="${o.id}">Rimuovi</button></div>`).join('') || '<p class="muted">Nessun operatore.</p>';
+  $('main').innerHTML = `<div id="st">
+    <h3>Operatori</h3>${ops}
+    <div class="card">
+      <p class="muted" style="margin:0 0 6px">L'operatore deve prima creare il proprio account nell'app (pulsante "Crea account"). Poi lo aggiungi qui con la stessa email.</p>
+      <label>Nome operatore</label><input id="oName">
+      <label>Email dell'account</label><input id="oEmail" type="email">
+      <label>Ruolo</label>
+      <select id="oRole"><option value="operatore">Operatore (ha una colonna in agenda)</option><option value="admin">Amministratore di sede</option></select>
+      <div class="row" style="justify-content:flex-end;margin-top:10px"><button class="primary" id="oAdd">Aggiungi</button></div>
+    </div>
+    <h3>Permessi</h3>
+    <label class="chk"><input type="checkbox" id="pSee" ${ctx.salon.perms.seeColleagues ? 'checked' : ''}> L'operatore vede le agende dei colleghi</label>
+    <h3>Colori del salone</h3>
+    <div class="card">
+      <label>Aspetto</label>
+      <select id="tMode"><option value="auto" ${t.mode === 'auto' ? 'selected' : ''}>Automatico (come il telefono)</option><option value="light" ${t.mode === 'light' ? 'selected' : ''}>Chiaro</option><option value="dark" ${t.mode === 'dark' ? 'selected' : ''}>Scuro</option></select>
+      ${[['accent','Tasti e titoli'],['header','Intestazioni e finestre'],['free','Fasce libere'],['busy','Appuntamenti']]
+        .map(([k, l]) => `<label>${l}</label><input type="color" data-col="${k}" value="${t[k] || PAL[currentMode(t)][k === 'header' ? 'card' : k]}">`).join('')}
+      <div class="row" style="justify-content:flex-end;margin-top:10px"><button id="cReset">Ripristina</button><button class="primary" id="cSave">Salva colori</button></div>
+    </div></div>`;
+
+  $('oAdd').onclick = async () => {
+    const name = $('oName').value.trim(), email = $('oEmail').value.trim().toLowerCase(), role = $('oRole').value;
+    if (!name || !email) { alert('Compila nome ed email'); return; }
+    busy(true);
+    const { error } = await sb.rpc('add_member_by_email', { p_salon: ctx.salon.id, p_email: email, p_role: role, p_operator_name: name });
+    busy(false);
+    if (error) { alert(error.message); return; }
+    reload();
+  };
+  document.querySelectorAll('[data-opdel]').forEach(b => b.onclick = async () => {
+    if (!confirm("Rimuovere l'operatore? Gli appuntamenti già presi restano in agenda.")) return;
+    await sb.from('memberships').delete().eq('operator_id', b.dataset.opdel);
+    const { error } = await sb.from('operators').delete().eq('id', b.dataset.opdel);
+    if (error) alert(error.message); else reload();
+  });
+  $('pSee').onchange = async e => {
+    const perms = { ...ctx.salon.perms, seeColleagues: e.target.checked };
+    const { error } = await sb.from('salons').update({ perms }).eq('id', ctx.salon.id);
+    if (error) alert(error.message); else refresh();
+  };
+  $('cSave').onclick = async () => {
+    const th = { mode: $('tMode').value }; document.querySelectorAll('[data-col]').forEach(i => th[i.dataset.col] = i.value);
+    const { error } = await sb.from('salons').update({ theme: th }).eq('id', ctx.salon.id);
+    if (error) { alert(error.message); return; }
+    await refresh(); applyTheme(); alert('Colori salvati');
+  };
+  $('cReset').onclick = async () => {
+    const { error } = await sb.from('salons').update({ theme: null }).eq('id', ctx.salon.id);
+    if (error) { alert(error.message); return; }
+    document.documentElement.removeAttribute('style'); reload();
+  };
+}
+
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => applyTheme());
+boot();
+</script>
+</body>
+</html>
