@@ -2,25 +2,31 @@
 <html lang="it">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#1f2937">
 <link rel="manifest" href="manifest.json">
+<link rel="icon" type="image/png" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Agenda">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
 <title>Agenda Salone</title>
 <style>
-  :root{--bg:#f7f5f2;--card:#ffffff;--ink:#1f2937;--muted:#6b7280;--accent:#b45309;--line:#e5e7eb;--free:#ecfdf5;--busy:#fde68a;--field:#ffffff;--field-ink:#1f2937}
-  @media (prefers-color-scheme:dark){:root{--bg:#111827;--card:#1f2937;--ink:#f9fafb;--muted:#9ca3af;--accent:#f59e0b;--line:#374151;--free:#064e3b;--busy:#78350f;--field:#374151;--field-ink:#f9fafb}}
+  :root{--bg:#f7f5f2;--card:#ffffff;--ink:#1f2937;--muted:#6b7280;--accent:#b45309;--line:#e5e7eb;--free:#ecfdf5;--busy:#fde68a;--field:#ffffff;--field-ink:#1f2937;--card-ink:#1f2937;--accent-ink:#ffffff;--busy-ink:#1f2937;--hh:50px}
+  @media (prefers-color-scheme:dark){:root{--bg:#111827;--card:#1f2937;--ink:#f9fafb;--muted:#9ca3af;--accent:#f59e0b;--line:#374151;--free:#064e3b;--busy:#78350f;--field:#374151;--field-ink:#f9fafb;--card-ink:#f9fafb;--accent-ink:#111827;--busy-ink:#f9fafb}}
   [hidden]{display:none!important}
   *{box-sizing:border-box}
   body{margin:0;font-family:system-ui,-apple-system,sans-serif;background:var(--bg);color:var(--ink)}
   header{position:sticky;top:0;z-index:3;background:var(--card);border-bottom:1px solid var(--line);padding:10px 14px;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
   h1{font-size:17px;margin:0} h2{font-size:17px;margin:0 0 6px} h3{margin:16px 0 6px;font-size:15px}
-  nav{display:flex;gap:6px;flex-wrap:wrap;padding:8px 14px;background:var(--card);border-bottom:1px solid var(--line);position:sticky;top:50px;z-index:2}
+  nav{display:flex;gap:6px;flex-wrap:wrap;padding:8px 14px;background:var(--card);border-bottom:1px solid var(--line);position:sticky;top:var(--hh);z-index:2}
   button{font:inherit;border:1px solid var(--line);background:var(--card);color:var(--card-ink);padding:7px 11px;border-radius:9px;cursor:pointer}
   button:disabled{opacity:.5;cursor:default}
   button.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
   button.on{background:var(--card-ink);color:var(--card)}
   button.danger{color:#b91c1c}
-  input,select{font:inherit;width:100%;padding:9px;border:1px solid var(--line);border-radius:9px;background:var(--field);color:var(--field-ink)}
+  input,select,textarea{font:inherit;width:100%;padding:9px;border:1px solid var(--line);border-radius:9px;background:var(--field);color:var(--field-ink)}
   input::placeholder{color:var(--muted);opacity:1}
   input[type=color]{height:42px;padding:3px}
   input[type=checkbox]{width:auto}
@@ -36,10 +42,13 @@
   .tm{font-size:11px;color:var(--muted);padding:4px 2px;border-top:1px solid var(--line)}
   .sl{min-height:40px;border-top:1px solid var(--line);border-left:1px solid var(--line);padding:2px}
   .sl.free{background:var(--free);cursor:pointer}
+  .ap.st-arrivato{border-left:4px solid #059669}
+  .ap.st-no_show{opacity:.6;text-decoration:line-through}
   .ap{background:var(--busy);color:var(--busy-ink);border-radius:7px;padding:3px 5px;font-size:12px;margin-bottom:2px;line-height:1.25;cursor:pointer}
   .modal{position:fixed;inset:0;background:rgba(0,0,0,.45);display:none;align-items:flex-end;justify-content:center;z-index:9}
   .modal.open{display:flex}
   .sheet{background:var(--card);color:var(--card-ink);width:100%;max-width:560px;border-radius:16px 16px 0 0;padding:16px;max-height:92vh;overflow:auto}
+  #err{background:#fef2f2;color:#991b1b;padding:8px 14px;font-size:14px}
   #busy{position:fixed;bottom:12px;left:50%;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:6px 12px;border-radius:9px;font-size:13px;display:none}
 </style>
 </head>
@@ -51,8 +60,9 @@
 <div id="app" hidden>
   <header>
     <h1 id="title">Agenda Salone</h1>
-    <div class="row"><span class="muted" id="who"></span><button id="logout">Esci</button></div>
+    <div class="row"><select id="salonSel" hidden style="width:auto"></select><span class="muted" id="who"></span><button id="logout">Esci</button></div>
   </header>
+  <div id="err" hidden></div>
   <nav id="tabs"></nav>
   <main id="main" class="view"></main>
 </div>
@@ -62,6 +72,7 @@
 
 <script type="module">
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
+import { initReminders, renderReminders, renderReminderSettings, reminderClientField } from './promemoria.js';
 
 const sb = createClient('https://wpdixjyhlnucfkhlmssx.supabase.co', 'sb_publishable_LZ4VSE9lz-ygs4ygIH8GAA_ys7Mwc1f');
 
@@ -87,6 +98,13 @@ const toMin = t => { const [h, m] = t.split(':').map(Number); return h * 60 + m;
 const fromMin = n => String(Math.floor(n/60)).padStart(2,'0') + ':' + String(n%60).padStart(2,'0');
 function timeList() { const o = []; for (let m = START*60; m < END*60; m += STEP) o.push(fromMin(m)); return o; }
 const covers = (a, t) => toMin(a.time) <= toMin(t) && toMin(t) < toMin(a.time) + a.min;
+// numero in formato internazionale (serve a WhatsApp/SMS): senza prefisso si assume l'Italia
+function normPhone(v) {
+  let p = String(v || '').replace(/[\s().-]/g, '');
+  if (p.startsWith('00')) p = '+' + p.slice(2);
+  if (p && !p.startsWith('+') && /^\d+$/.test(p)) p = '+39' + p;
+  return p;
+}
 const busy = on => $('busy').style.display = on ? 'block' : 'none';
 
 let ctx = null;          // { user, salon, role, opId, operators, clients, services }
@@ -109,30 +127,66 @@ function applyTheme() {
 }
 
 /* ---------- caricamento ---------- */
+// Colonne introdotte dallo script SQL 01-struttura.sql: l'app funziona anche se non è ancora stato eseguito.
+const feat = { status: true, active: true };
+const LS = { get: k => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch {} } };
+const missingCol = (err, col) => !!err && /column|schema cache/i.test(err.message || '') && (err.message || '').includes(col);
+async function loadAll(table, cols, build) {
+  const out = [];
+  for (let from = 0; ; from += 1000) {   // Supabase restituisce al massimo 1000 righe per richiesta
+    const res = await build(sb.from(table).select(cols)).range(from, from + 999);
+    if (res.error) return { error: res.error };
+    out.push(...(res.data || []));
+    if ((res.data || []).length < 1000) break;
+  }
+  return { data: out };
+}
 async function loadContext() {
   const { data: { user } } = await sb.auth.getUser();
   if (!user) return null;
-  const { data: mem } = await sb.from('memberships').select('salon_id, role, operator_id').eq('user_id', user.id).maybeSingle();
-  if (!mem) return { user, salon: null };
+  const { data: mems, error: me } = await sb.from('memberships').select('salon_id, role, operator_id').eq('user_id', user.id);
+  if (me) return { user, error: me.message };
+  if (!mems || !mems.length) return { user, salon: null };
+  const saved = LS.get('salonId');
+  const mem = mems.find(m => m.salon_id === saved) || mems[0];
   const sid = mem.salon_id;
-  const [salon, ops, clients, services] = await Promise.all([
+  let opsRes = await sb.from('operators').select('id, name, active').eq('salon_id', sid).order('name');
+  if (missingCol(opsRes.error, 'active')) { feat.active = false; opsRes = await sb.from('operators').select('id, name').eq('salon_id', sid).order('name'); }
+  const [salon, clients, services] = await Promise.all([
     sb.from('salons').select('id, name, perms, theme').eq('id', sid).single(),
-    sb.from('operators').select('id, name').eq('salon_id', sid).order('name'),
-    sb.from('clients').select('id, name, phone, notes').eq('salon_id', sid).order('name'),
+    loadAll('clients', 'id, name, phone, notes', q => q.eq('salon_id', sid).order('name')),
     sb.from('services').select('id, name, gender, min, active').eq('salon_id', sid).order('name')
   ]);
-  return { user, salon: salon.data, role: mem.role, opId: mem.operator_id,
-    operators: ops.data || [], clients: clients.data || [], services: services.data || [] };
+  const failed = salon.error || opsRes.error || clients.error || services.error;
+  if (failed) return { user, error: failed.message };
+  const salons = [];
+  if (mems.length > 1) {
+    const l = await sb.from('salons').select('id, name').in('id', mems.map(m => m.salon_id));
+    (l.data || []).forEach(x => salons.push(x));
+  }
+  return { user, salon: salon.data, role: mem.role, opId: mem.operator_id, salons,
+    operators: (opsRes.data || []).map(o => ({ ...o, active: o.active !== false })),
+    clients: clients.data || [], services: services.data || [] };
 }
-async function refresh() { ctx = await loadContext(); }
+async function refresh() { const c = await loadContext(); if (c && !c.error && c.salon) ctx = c; else if (c && c.error) showErr(c.error); }
+function showErr(msg) { const e = $('err'); if (!e) return; e.hidden = !msg; e.textContent = msg ? 'Problema di connessione: ' + msg + ' — riprova.' : ''; }
+const STATUS = { confermato: 'Confermato', arrivato: 'Arrivato', no_show: 'Non venuto', annullato: 'Annullato' };
 async function loadAppts(date) {
-  const { data, error } = await sb.from('appointments')
-    .select('id, date, starts_at, duration_min, services, note, operator_id, client_id, clients(name)')
-    .eq('salon_id', ctx.salon.id).eq('date', date);
-  if (error) { alert(error.message); return []; }
-  return (data || []).map(a => ({ id: a.id, date: a.date, time: a.starts_at.slice(0,5), min: a.duration_min,
-    op: a.operator_id, services: a.services || [], note: a.note || '', clientName: a.clients?.name || '—' }));
+  const base = 'id, date, starts_at, duration_min, services, note, operator_id, client_id, clients(name)';
+  const run = cols => sb.from('appointments').select(cols).eq('salon_id', ctx.salon.id).eq('date', date);
+  let res = await run(feat.status ? base + ', status' : base);
+  if (feat.status && missingCol(res.error, 'status')) { feat.status = false; res = await run(base); }
+  if (res.error) { showErr(res.error.message); return null; }
+  showErr('');
+  return (res.data || []).map(a => ({ id: a.id, date: a.date, time: a.starts_at.slice(0,5), min: a.duration_min,
+    op: a.operator_id, client: a.client_id, services: a.services || [], note: a.note || '', status: a.status || 'confermato',
+    clientName: a.clients?.name || '—' })).filter(a => a.status !== 'annullato');
 }
+// controllo nel browser; il blocco vero è il vincolo del database (script SQL)
+const overlaps = (aps, op, start, min, skipId) => aps.some(a => a.id !== skipId && a.op === op && toMin(a.time) < start + min && start < toMin(a.time) + a.min);
+const friendly = e => (e && (e.code === '23P01' || /exclusion|overlap|no_overlap/i.test(e.message || ''))) ? 'Orario già occupato per questo operatore (un altro dispositivo ha appena prenotato).' : (e?.message || 'Errore');
+// esegue una azione mostrando "Salvataggio…" e lo spegne sempre
+async function work(fn) { busy(true); try { return await fn(); } catch (e) { alert('Errore: ' + (e?.message || e)); } finally { busy(false); } }
 
 /* ---------- accesso ---------- */
 function showLogin(msg) {
@@ -141,20 +195,41 @@ function showLogin(msg) {
     <label>Email</label><input id="lEmail" type="email" autocomplete="username">
     <label>Password</label><input id="lPass" type="password" autocomplete="current-password">
     <div class="row" style="justify-content:flex-end;margin-top:14px"><button id="regBtn">Crea account</button><button class="primary" id="loginBtn">Entra</button></div>
+    <p style="margin:12px 0 0"><a href="#" id="forgot" class="muted">Password dimenticata?</a></p>
     ${msg ? `<p class="muted">${esc(msg)}</p>` : ''}`;
   $('loginBtn').onclick = async () => {
-    busy(true);
-    const { error } = await sb.auth.signInWithPassword({ email: $('lEmail').value.trim(), password: $('lPass').value });
-    busy(false);
+    const r = await work(() => sb.auth.signInWithPassword({ email: $('lEmail').value.trim(), password: $('lPass').value }));
+    if (!r) return;
+    const { error } = r;
     if (error) { alert('Accesso non riuscito: ' + error.message); return; }
     boot();
   };
+  $('forgot').onclick = async e => {
+    e.preventDefault();
+    const em = $('lEmail').value.trim();
+    if (!em) { alert("Scrivi prima la tua email, poi tocca 'Password dimenticata?'"); return; }
+    const { error } = await sb.auth.resetPasswordForEmail(em, { redirectTo: location.origin + location.pathname });
+    alert(error ? 'Invio non riuscito: ' + error.message : 'Se la email è registrata, ti arriva un link per scegliere una nuova password.');
+  };
   $('regBtn').onclick = async () => {
-    busy(true);
-    const { data, error } = await sb.auth.signUp({ email: $('lEmail').value.trim(), password: $('lPass').value });
-    busy(false);
+    const r = await work(() => sb.auth.signUp({ email: $('lEmail').value.trim(), password: $('lPass').value }));
+    if (!r) return;
+    const { data, error } = r;
     if (error) { alert('Registrazione non riuscita: ' + error.message); return; }
     if (data.session) boot(); else showLogin('Account creato. Ora puoi entrare.');
+  };
+}
+function showNewPassword() {
+  $('login').hidden = false; $('app').hidden = true; $('noSalon').hidden = true;
+  $('loginBox').innerHTML = `<h2>Nuova password</h2>
+    <label>Scegli la nuova password (almeno 8 caratteri)</label><input id="npPass" type="password" autocomplete="new-password">
+    <div class="row" style="justify-content:flex-end;margin-top:14px"><button class="primary" id="npSave">Salva</button></div>`;
+  $('npSave').onclick = async () => {
+    const pw = $('npPass').value;
+    if (pw.length < 8) { alert('La password deve avere almeno 8 caratteri'); return; }
+    const { error } = await sb.auth.updateUser({ password: pw });
+    if (error) { alert(error.message); return; }
+    alert('Password cambiata'); boot();
   };
 }
 function showNoSalon() {
@@ -165,23 +240,41 @@ function showNoSalon() {
     <div class="row" style="justify-content:space-between;margin-top:14px"><button id="outBtn">Esci</button><button class="primary" id="mkSalon">Crea salone</button></div>`;
   $('outBtn').onclick = async () => { await sb.auth.signOut(); boot(); };
   $('mkSalon').onclick = async () => {
-    busy(true);
-    const { error } = await sb.rpc('create_salon', { p_name: $('sName').value.trim() });
-    busy(false);
-    if (error) { alert(error.message); return; }
+    const name = $('sName').value.trim();
+    if (!name) { alert('Scrivi il nome del salone'); return; }
+    const r = await work(() => sb.rpc('create_salon', { p_name: name }));
+    if (!r) return;
+    if (r.error) { alert(r.error.message); return; }
     boot();
   };
 }
+function showRetry(msg) {
+  $('login').hidden = false; $('app').hidden = true; $('noSalon').hidden = true;
+  $('loginBox').innerHTML = `<h2>Connessione non riuscita</h2><p class="muted">Non riesco a leggere i dati (${esc(msg)}). Il tuo account non è stato toccato.</p>
+    <div class="row" style="justify-content:space-between;margin-top:14px"><button id="rtOut">Esci</button><button class="primary" id="rtGo">Riprova</button></div>`;
+  $('rtGo').onclick = boot;
+  $('rtOut').onclick = async () => { await sb.auth.signOut(); boot(); };
+}
+function syncHeader() { document.documentElement.style.setProperty('--hh', document.querySelector('header').offsetHeight + 'px'); }
 async function boot() {
-  ctx = await loadContext();
-  if (!ctx) return showLogin();
+  const c = await loadContext();
+  if (!c) { ctx = null; return showLogin(); }
+  if (c.error) return showRetry(c.error);
+  ctx = c;
   if (!ctx.salon) return showNoSalon();
   $('login').hidden = true; $('noSalon').hidden = true; $('app').hidden = false;
+  const sel = $('salonSel');
+  sel.hidden = !(ctx.salons && ctx.salons.length > 1);
+  if (!sel.hidden) {
+    sel.innerHTML = ctx.salons.map(x => `<option value="${esc(x.id)}" ${x.id === ctx.salon.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('');
+    sel.onchange = () => { LS.set('salonId', sel.value); boot(); };
+  }
+  syncHeader();
   $('title').textContent = ctx.salon.name;
   $('who').textContent = ctx.user.email + ' · ' + ROLE[ctx.role];
   $('logout').onclick = async () => { await sb.auth.signOut(); ctx = null; boot(); };
   applyTheme();
-  const tabs = [['agenda','Agenda'], ['clienti','Clienti']];
+  const tabs = [['agenda','Agenda'], ['clienti','Clienti'], ['promemoria','Promemoria']];
   if (isManager()) tabs.push(['servizi','Servizi'], ['impostazioni','Impostazioni']);
   if (!isManager() && (cur === 'servizi' || cur === 'impostazioni')) cur = 'agenda';
   $('tabs').innerHTML = tabs.map(([k, l]) => `<button data-t="${k}">${l}</button>`).join('');
@@ -191,30 +284,37 @@ async function boot() {
 async function show(t) {
   cur = t;
   document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.t === t));
-  const views = { agenda: renderAgenda, clienti: renderClients, servizi: renderServices, impostazioni: renderSettings };
+  const views = { agenda: renderAgenda, clienti: renderClients, servizi: renderServices, promemoria: renderReminders, impostazioni: renderSettings };
   await views[t]();
 }
 async function reload() { await refresh(); applyTheme(); await show(cur); }
+addEventListener('resize', () => { if (ctx) syncHeader(); });
+// più dispositivi: quando l'app torna in primo piano, rilegge l'agenda
+document.addEventListener('visibilitychange', () => { if (!document.hidden && ctx && cur === 'agenda' && !modal.classList.contains('open')) renderAgenda(); });
 
 /* ---------- finestra ---------- */
 const modal = $('modal');
 function openSheet(html) { $('sheet').innerHTML = html; modal.classList.add('open'); }
 function closeSheet() { modal.classList.remove('open'); }
+initReminders({ sb, $, esc, getCtx: () => ctx, isManager, visibleOps, openSheet, closeSheet, busy });
 modal.onclick = e => { if (e.target === modal) closeSheet(); };
 
 /* ---------- agenda ---------- */
 async function renderAgenda() {
-  const ops = visibleOps();
   const aps = await loadAppts(day);
+  if (!aps) { $('main').innerHTML = '<p class="muted">Impossibile leggere l\'agenda. <button id="agRetry">Riprova</button></p>'; $('agRetry').onclick = renderAgenda; return; }
+  // gli operatori disattivati compaiono solo nei giorni in cui hanno ancora appuntamenti
+  const ops = visibleOps().filter(o => o.active || aps.some(a => a.op === o.id));
   $('main').innerHTML = `<div class="row" style="margin-bottom:10px">
       <input type="date" id="dPick" value="${day}" style="width:auto">
       <button id="dToday">Oggi</button>
       <button class="primary" id="newAp">+ Appuntamento</button>
-      <button id="voice" title="Dettatura">🎤</button></div>
+      <button id="voice" title="Dettatura">🎤</button>
+      <button id="typeAp" title="Scrivi prenotazione">✍️</button></div>
     <div class="card" style="padding:0;overflow:auto"><div class="grid" id="g" style="--cols:${Math.max(ops.length,1)};min-width:${ops.length*110+52}px"></div></div>
     <p class="muted">Tocca una casella libera per prenotare, o un appuntamento per i dettagli.</p>`;
   const g = $('g');
-  g.innerHTML = '<div class="ch"></div>' + ops.map(o => `<div class="ch">${esc(o.name)}</div>`).join('');
+  g.innerHTML = '<div class="ch"></div>' + ops.map(o => `<div class="ch">${esc(o.name)}${o.active ? '' : ' <span class="muted">(non attivo)</span>'}</div>`).join('');
   timeList().forEach(t => {
     g.insertAdjacentHTML('beforeend', `<div class="tm">${t}</div>`);
     ops.forEach(o => {
@@ -224,7 +324,7 @@ async function renderAgenda() {
       if (starts.length) {
         cell.className = 'sl';
         starts.forEach(a => {
-          const b = document.createElement('div'); b.className = 'ap';
+          const b = document.createElement('div'); b.className = 'ap st-' + a.status;
           b.innerHTML = `<b>${esc(a.clientName)}</b><br><span class="muted">${esc(a.services.join(', '))}${a.note ? ' · ' + esc(a.note) : ''}</span>`;
           b.onclick = () => apDetail(a, aps);
           cell.appendChild(b);
@@ -233,7 +333,7 @@ async function renderAgenda() {
         cell.className = 'sl';
       } else {
         cell.className = 'sl free';
-        if (canBookOp(o.id)) cell.onclick = () => openBooking(o.id, t, aps);
+        if (o.active && canBookOp(o.id)) cell.onclick = () => openBooking(o.id, t, aps);
       }
       g.appendChild(cell);
     });
@@ -242,11 +342,13 @@ async function renderAgenda() {
   $('dToday').onclick = () => { day = dayStr(new Date()); renderAgenda(); };
   $('newAp').onclick = () => openBooking(null, null, aps);
   $('voice').onclick = () => dictate(aps);
+  $('typeAp').onclick = () => openBooking(null, null, aps, false, true);
 }
 function dictate(aps) { openBooking(null, null, aps, true); }
 
 /* ---------- dettatura vocale ---------- */
-const STOPW = ['alle', 'ore', 'nota', 'note', 'dettagli', 'dettaglio', 'poi', 'con', 'per', 'di', 'cliente'];
+// 'di' non è una parola di stop: fa parte di cognomi come "Di Lorenzo"
+const STOPW = ['alle', 'ore', 'nota', 'note', 'dettagli', 'dettaglio', 'poi', 'con', 'per', 'cliente', 'oggi', 'domani', 'dopodomani'];
 const cap = s => s.replace(/\b\w/g, c => c.toUpperCase());
 // Dal testo dettato ricava cliente, servizi, orario e note
 function parseVoice(raw) {
@@ -260,19 +362,27 @@ function parseVoice(raw) {
   const name = cap((cut < 0 ? words : words.slice(0, cut)).join(' ').trim());
   const ni = text.search(/\b(nota|note|dettagli|dettaglio)\b/);
   const note = ni < 0 ? '' : (() => { const n = text.slice(ni).replace(/^(nota|note|dettagli|dettaglio)\s*/, ''); return n.charAt(0).toUpperCase() + n.slice(1); })();
-  let time = null;
-  const tm = text.match(/\b(?:alle|ore)\s+(\d{1,2})(?:[:.](\d{2}))?\b/);
+  let time = null, timeMsg = '';
+  const tm = text.match(/\b(?:alle|ore)\s+(\d{1,2})(?:\s*(?:[:.]|e)\s*(\d{2}|mezza|mezzo|un quarto|quarto))?(?!\d)/);
   if (tm) {
-    const slot = Math.floor((Number(tm[1]) * 60 + Number(tm[2] || 0)) / STEP) * STEP;
-    if (slot >= START * 60 && slot < END * 60) time = fromMin(slot);
-  }
+    let h = Number(tm[1]);
+    const mm = tm[2] ? (/^\d/.test(tm[2]) ? Number(tm[2]) : (tm[2].startsWith('mezz') ? 30 : 15)) : 0;
+    if (h >= 1 && h < START && h + 12 < END) h += 12;   // "alle 3" in salone è il pomeriggio
+    const mins = h * 60 + mm, slot = Math.round(mins / STEP) * STEP;
+    if (mm > 59 || h > 23) timeMsg = 'Orario non capito: sceglilo a mano.';
+    else if (slot < START * 60 || slot >= END * 60) timeMsg = 'Orario fuori dalle ' + START + '-' + END + ': sceglilo a mano.';
+    else { time = fromMin(slot); if (slot !== mins) timeMsg = 'Orario arrotondato alla mezz\'ora più vicina (' + time + ').'; }
+  } else timeMsg = 'Orario non detto: sceglilo a mano.';
+  let date = null;
+  const off = /\bdopodomani\b/.test(text) ? 2 : /\bdomani\b/.test(text) ? 1 : /\boggi\b/.test(text) ? 0 : null;
+  if (off !== null) { const d = new Date(); d.setDate(d.getDate() + off); date = dayStr(d); }
   const low = name.toLowerCase();
   let client = low ? ctx.clients.find(c => c.name.toLowerCase() === low) : null;
   if (!client && low) {
     const m = ctx.clients.filter(c => c.name.toLowerCase().split(' ').includes(low));
     if (m.length === 1) client = m[0];
   }
-  return { name, client: client || null, services: hit.map(s => s.id), note, time };
+  return { name, client: client || null, services: hit.map(s => s.id), note, time, timeMsg, date };
 }
 // Ascolta dal microfono e passa il testo riconosciuto a onText
 function listen(onText) {
@@ -292,31 +402,34 @@ function listen(onText) {
   r.start();
 }
 
-function openBooking(opId, time, aps, listenNow = false) {
-  const bookable = ctx.operators.filter(o => canBookOp(o.id));
+function openBooking(opId, time, aps, listenNow = false, typeNow = false, edit = null) {
+  const bookable = ctx.operators.filter(o => (o.active || (edit && o.id === edit.op)) && canBookOp(o.id));
   if (!bookable.length) { alert('Nessun operatore disponibile per te'); return; }
   if (!opId || !canBookOp(opId)) opId = bookable[0].id;
   const svc = ctx.services.filter(s => s.active);
   const pick = g => svc.filter(s => s.gender === g).map(s =>
-    `<label class="chk"><input type="checkbox" class="sv" value="${s.id}"> ${esc(s.name)} <span class="muted">(${s.min} min)</span></label>`).join('')
+    `<label class="chk"><input type="checkbox" class="sv" value="${s.id}" ${edit && edit.services.includes(s.name) ? 'checked' : ''}> ${esc(s.name)} <span class="muted">(${s.min} min)</span></label>`).join('')
     || '<div class="muted">Nessuno attivo</div>';
-  openSheet(`<h2>Nuovo appuntamento</h2>
-    <div class="row"><button id="bMic">🎤 Detta prenotazione</button><span class="muted" id="bTr"></span></div>
+  openSheet(`<h2>${edit ? 'Modifica o sposta appuntamento' : 'Nuovo appuntamento'}</h2>
+    <div class="row" ${edit ? 'hidden' : ''}><button id="bMic">🎤 Detta prenotazione</button><span class="muted" id="bTr"></span></div>
+    <div ${edit ? 'hidden' : ''}><label>Oppure scrivi (o detta con il microfono della tastiera)</label>
+    <textarea id="bText" rows="2" placeholder="Es. Prenotazione Mario Rossi taglio uomo domani alle 15 nota ricrescita" style="width:100%"></textarea>
+    <div class="row" style="justify-content:flex-end;margin-top:6px"><button id="bParse">Interpreta testo</button></div></div>
     <div class="card" id="bSum" hidden style="margin-top:10px"></div>
     <label>Cliente</label>
-    <select id="bClient"><option value="">— nuovo cliente —</option>${ctx.clients.map(c => `<option value="${c.id}">${esc(c.name)}${c.phone ? ' · ' + esc(c.phone) : ''}</option>`).join('')}</select>
+    <select id="bClient"><option value="">— nuovo cliente —</option>${ctx.clients.map(c => `<option value="${c.id}" ${edit && edit.client === c.id ? 'selected' : ''}>${esc(c.name)}${c.phone ? ' · ' + esc(c.phone) : ''}</option>`).join('')}</select>
     <label>Nome (solo se nuovo)</label><input id="bName">
     <label>Telefono (solo se nuovo)</label><input id="bPhone" inputmode="tel">
     <label>Operatore</label>
     <select id="bOp">${bookable.map(o => `<option value="${o.id}" ${o.id === opId ? 'selected' : ''}>${esc(o.name)}</option>`).join('')}</select>
-    <label>Data</label><input type="date" id="bDate" value="${day}">
+    <label>Data</label><input type="date" id="bDate" value="${edit ? edit.date : day}">
     <label>Orario</label>
-    <select id="bTime">${timeList().map(t => `<option ${t === time ? 'selected' : ''}>${t}</option>`).join('')}</select>
+    <select id="bTime">${timeList().map(t => `<option ${t === (edit ? edit.time : time) ? 'selected' : ''}>${t}</option>`).join('')}</select>
     <label>Servizi</label>
     <div class="muted">Uomo</div>${pick('uomo')}
     <div class="muted" style="margin-top:6px">Donna</div>${pick('donna')}
-    <label>Note</label><input id="bNote">
-    <div class="row" style="justify-content:flex-end;margin-top:14px"><button id="bCancel">Annulla</button><button class="primary" id="bSave">Salva</button></div>`);
+    <label>Note</label><input id="bNote" value="${esc(edit ? edit.note : '')}">
+    <div class="row" style="justify-content:flex-end;margin-top:14px"><button id="bCancel">Annulla</button><button class="primary" id="bSave">${edit ? 'Salva modifiche' : 'Salva'}</button></div>`);
 
   // riepilogo: si aggiorna da solo quando il parrucchiere corregge un campo
   function renderSum() {
@@ -341,6 +454,8 @@ function openBooking(opId, time, aps, listenNow = false) {
     $('bClient').value = v.client ? v.client.id : '';
     $('bName').value = v.client ? '' : v.name;
     if (v.time) $('bTime').value = v.time;
+    if (v.date) $('bDate').value = v.date;
+    $('bTr').textContent += v.timeMsg ? '  ⚠ ' + v.timeMsg : '';
     if (v.note) $('bNote').value = v.note;
     document.querySelectorAll('.sv').forEach(i => i.checked = v.services.includes(i.value));
     $('bSum').hidden = false;
@@ -352,6 +467,12 @@ function openBooking(opId, time, aps, listenNow = false) {
   $('sheet').onchange = refreshSum;
 
   $('bMic').onclick = () => listen(applyVoice);
+  $('bParse').onclick = () => {
+    const t = $('bText').value.trim();
+    if (!t) { $('bTr').textContent = 'Scrivi prima la prenotazione.'; return; }
+    applyVoice(t);
+  };
+  if (typeNow) $('bText').focus();
   $('bCancel').onclick = closeSheet;
   if (listenNow) listen(applyVoice);
   $('bSave').onclick = async () => {
@@ -361,42 +482,62 @@ function openBooking(opId, time, aps, listenNow = false) {
     const date = $('bDate').value, t = $('bTime').value, op = $('bOp').value, start = toMin(t);
     if (!date) { alert('Scegli la data'); return; }
     if (start + min > END * 60) { alert("Il servizio esce dall'orario di lavoro"); return; }
-    const dayAps = date === day ? aps : await loadAppts(date);
-    if (dayAps.some(a => a.op === op && toMin(a.time) < start + min && start < toMin(a.time) + a.min)) {
-      alert('Orario già occupato per questo operatore'); return;
-    }
-    busy(true);
-    let clientId = $('bClient').value;
-    if (!clientId) {
-      const name = $('bName').value.trim();
-      if (!name) { busy(false); alert('Inserisci il nome del cliente'); return; }
-      const { data, error } = await sb.from('clients').insert({ salon_id: ctx.salon.id, name, phone: $('bPhone').value.trim() }).select('id').single();
-      if (error) { busy(false); alert(error.message); return; }
-      clientId = data.id;
-    }
-    const { error } = await sb.from('appointments').insert({ salon_id: ctx.salon.id, operator_id: op, client_id: clientId,
-      date, starts_at: t, duration_min: min, services: picked.map(s => s.name), note: $('bNote').value.trim() });
-    busy(false);
-    if (error) { alert(error.message); return; }
+    const skip = edit ? edit.id : null;
+    const name = $('bName').value.trim();
+    if (!$('bClient').value && !name) { alert('Inserisci il nome del cliente'); return; }
+    const res = await work(async () => {
+      // rilegge l'agenda adesso: un altro telefono potrebbe aver prenotato nel frattempo
+      const dayAps = await loadAppts(date);
+      if (!dayAps) return 'Non riesco a controllare l\'agenda: riprova.';
+      if (overlaps(dayAps, op, start, min, skip)) return 'Orario già occupato per questo operatore';
+      let clientId = $('bClient').value;
+      if (!clientId) {
+        const { data, error } = await sb.from('clients').insert({ salon_id: ctx.salon.id, name, phone: normPhone($('bPhone').value) }).select('id').single();
+        if (error) return error.message;
+        clientId = data.id;
+      }
+      const row = { operator_id: op, client_id: clientId, date, starts_at: t, duration_min: min, services: picked.map(s => s.name), note: $('bNote').value.trim() };
+      const { error } = edit ? await sb.from('appointments').update(row).eq('id', edit.id)
+                             : await sb.from('appointments').insert({ ...row, salon_id: ctx.salon.id });
+      if (error) return friendly(error);
+      return null;
+    });
+    if (res === undefined) return;      // errore già mostrato da work()
+    if (res) { alert(res); return; }
     closeSheet(); day = date; reload();
   };
 }
 
-function apDetail(a) {
+function apDetail(a, aps) {
   const op = ctx.operators.find(o => o.id === a.op);
-  const canDel = isManager() || ctx.opId === a.op;
+  const can = isManager() || ctx.opId === a.op;
+  const stBtns = feat.status && can ? ['confermato', 'arrivato', 'no_show', 'annullato'].map(k =>
+    `<button data-st="${k}" class="${a.status === k ? 'on' : ''}">${STATUS[k]}</button>`).join('') : '';
   openSheet(`<h2>${esc(a.clientName)}</h2>
-    <p class="muted">${a.date} · ore ${a.time} · ${esc(op ? op.name : '')}</p>
+    <p class="muted">${esc(a.date)} · ore ${esc(a.time)} · ${esc(op ? op.name : '')}${feat.status ? ' · ' + STATUS[a.status] : ''}</p>
     <p>${esc(a.services.join(', '))} (${a.min} min)</p>
     ${a.note ? `<p class="muted">${esc(a.note)}</p>` : ''}
+    ${stBtns ? `<div class="row" id="apSt" style="margin:8px 0">${stBtns}</div>` : ''}
+    ${!feat.status && can ? '<p class="muted">Stati (arrivato, non venuto, annullato) disponibili dopo lo script SQL 01-struttura.</p>' : ''}
     <div class="row" style="justify-content:space-between;margin-top:14px">
-      ${canDel ? '<button class="danger" id="apDel">Elimina</button>' : '<span></span>'}
+      ${can ? '<span class="row"><button class="danger" id="apDel">Elimina</button><button class="primary" id="apEdit">Modifica / sposta</button></span>' : '<span></span>'}
       <button id="apClose">Chiudi</button></div>`);
   $('apClose').onclick = closeSheet;
-  if (canDel) $('apDel').onclick = async () => {
-    if (!confirm("Eliminare l'appuntamento?")) return;
-    const { error } = await sb.from('appointments').delete().eq('id', a.id);
-    if (error) { alert(error.message); return; }
+  if (!can) return;
+  $('apEdit').onclick = () => openBooking(a.op, a.time, aps, false, false, a);
+  if (stBtns) $('apSt').onclick = async e => {
+    const k = e.target.dataset.st; if (!k) return;
+    if (k === 'annullato' && !confirm("Annullare l'appuntamento? Lo slot torna libero.")) return;
+    const r = await work(() => sb.from('appointments').update({ status: k }).eq('id', a.id));
+    if (!r) return;
+    if (r.error) { alert(r.error.message); return; }
+    closeSheet(); reload();
+  };
+  $('apDel').onclick = async () => {
+    if (!confirm("Eliminare definitivamente l'appuntamento? Per tenerne traccia usa 'Annullato'.")) return;
+    const r = await work(() => sb.from('appointments').delete().eq('id', a.id));
+    if (!r) return;
+    if (r.error) { alert(r.error.message); return; }
     closeSheet(); reload();
   };
 }
@@ -423,17 +564,21 @@ function editClient(id) {
     <label>Nome e cognome</label><input id="ccName" value="${esc(c.name)}">
     <label>Telefono</label><input id="ccPhone" inputmode="tel" value="${esc(c.phone || '')}">
     <label>Note</label><input id="ccNotes" value="${esc(c.notes || '')}">
+    <div id="ccRemBox"></div>
     <div class="row" style="justify-content:space-between;margin-top:14px">
       ${id ? '<button class="danger" id="ccDel">Elimina</button>' : '<span></span>'}
       <div class="row"><button id="ccCancel">Annulla</button><button class="primary" id="ccSave">Salva</button></div></div>`);
   $('ccCancel').onclick = closeSheet;
+  let saveRem = async () => {};
+  reminderClientField(id).then(f => { if ($('ccRemBox')) { $('ccRemBox').innerHTML = f.html; saveRem = f.save; } });
   $('ccSave').onclick = async () => {
     const name = $('ccName').value.trim();
     if (!name) { alert('Inserisci il nome'); return; }
-    const data = { name, phone: $('ccPhone').value.trim(), notes: $('ccNotes').value.trim() };
+    const data = { name, phone: normPhone($('ccPhone').value), notes: $('ccNotes').value.trim() };
     const res = id ? await sb.from('clients').update(data).eq('id', id)
-                   : await sb.from('clients').insert({ ...data, salon_id: ctx.salon.id });
+                   : await sb.from('clients').insert({ ...data, salon_id: ctx.salon.id }).select('id').single();
     if (res.error) { alert(res.error.message); return; }
+    await saveRem(id || res.data.id);
     closeSheet(); reload();
   };
   if (id) $('ccDel').onclick = async () => {
@@ -483,8 +628,8 @@ function renderServices() {
 /* ---------- impostazioni (gestione) ---------- */
 function renderSettings() {
   const t = theme();
-  const ops = ctx.operators.map(o => `<div class="card row" style="justify-content:space-between"><b>${esc(o.name)}</b>
-      <button class="danger" data-opdel="${o.id}">Rimuovi</button></div>`).join('') || '<p class="muted">Nessun operatore.</p>';
+  const ops = ctx.operators.map(o => `<div class="card row" style="justify-content:space-between"><b>${esc(o.name)}${o.active ? '' : ' <span class="muted">(non attivo)</span>'}</b>
+      <button class="${o.active ? 'danger' : ''}" data-opact="${o.id}" data-to="${o.active ? 0 : 1}">${o.active ? 'Disattiva' : 'Riattiva'}</button></div>`).join('') || '<p class="muted">Nessun operatore.</p>';
   $('main').innerHTML = `<div id="st">
     <h3>Operatori</h3>${ops}
     <div class="card">
@@ -504,22 +649,25 @@ function renderSettings() {
       ${[['accent','Tasti e titoli'],['header','Intestazioni e finestre'],['free','Fasce libere'],['busy','Appuntamenti']]
         .map(([k, l]) => `<label>${l}</label><input type="color" data-col="${k}" value="${t[k] || PAL[currentMode(t)][k === 'header' ? 'card' : k]}">`).join('')}
       <div class="row" style="justify-content:flex-end;margin-top:10px"><button id="cReset">Ripristina</button><button class="primary" id="cSave">Salva colori</button></div>
-    </div></div>`;
+    </div><div id="remSet"></div></div>`;
+  renderReminderSettings($('remSet'));
 
   $('oAdd').onclick = async () => {
     const name = $('oName').value.trim(), email = $('oEmail').value.trim().toLowerCase(), role = $('oRole').value;
     if (!name || !email) { alert('Compila nome ed email'); return; }
-    busy(true);
-    const { error } = await sb.rpc('add_member_by_email', { p_salon: ctx.salon.id, p_email: email, p_role: role, p_operator_name: name });
-    busy(false);
+    const r = await work(() => sb.rpc('add_member_by_email', { p_salon: ctx.salon.id, p_email: email, p_role: role, p_operator_name: name }));
+    if (!r) return;
+    const { error } = r;
     if (error) { alert(error.message); return; }
     reload();
   };
-  document.querySelectorAll('[data-opdel]').forEach(b => b.onclick = async () => {
-    if (!confirm("Rimuovere l'operatore? Gli appuntamenti già presi restano in agenda.")) return;
-    await sb.from('memberships').delete().eq('operator_id', b.dataset.opdel);
-    const { error } = await sb.from('operators').delete().eq('id', b.dataset.opdel);
-    if (error) alert(error.message); else reload();
+  document.querySelectorAll('[data-opact]').forEach(b => b.onclick = async () => {
+    const on = b.dataset.to === '1';
+    if (!feat.active) { alert("Per disattivare gli operatori esegui prima lo script SQL 01-struttura (le cancellazioni non sono sicure per gli appuntamenti)."); return; }
+    if (!on && !confirm("Disattivare l'operatore? Sparisce dall'agenda e dalle nuove prenotazioni; gli appuntamenti già presi restano e puoi riattivarlo quando vuoi.")) return;
+    const r = await work(() => sb.from('operators').update({ active: on }).eq('id', b.dataset.opact));
+    if (!r) return;
+    if (r.error) alert(r.error.message); else reload();
   });
   $('pSee').onchange = async e => {
     const perms = { ...ctx.salon.perms, seeColleagues: e.target.checked };
@@ -539,8 +687,11 @@ function renderSettings() {
   };
 }
 
+if ('serviceWorker' in navigator) addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => applyTheme());
-boot();
+let recovering = false;
+sb.auth.onAuthStateChange(ev => { if (ev === 'PASSWORD_RECOVERY') { recovering = true; showNewPassword(); } });
+setTimeout(() => { if (!recovering) boot(); }, 300);
 </script>
 </body>
 </html>
