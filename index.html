@@ -354,7 +354,14 @@ const cap = s => s.replace(/\b\w/g, c => c.toUpperCase());
 function parseVoice(raw) {
   const text = raw.toLowerCase().replace(/[,;!?]/g, ' ').replace(/\s+/g, ' ').trim()
     .replace(/\s+(chiudi|chiudere|fine)$/, '');
-  const hit = ctx.services.filter(s => s.active && (' ' + text + ' ').includes(' ' + s.name.toLowerCase() + ' '));
+  // prima i nomi più lunghi: "taglio e barba" non deve selezionare anche "Barba"
+  let rest = ' ' + text + ' ';
+  const found = new Set();
+  ctx.services.filter(s => s.active).sort((a, b) => b.name.length - a.name.length).forEach(s => {
+    const n = ' ' + s.name.toLowerCase().trim() + ' ';
+    if (n.trim() && rest.includes(n)) { found.add(s.id); rest = rest.split(n).join(' | '); }
+  });
+  const hit = ctx.services.filter(s => found.has(s.id));
   const firstWords = hit.map(s => s.name.toLowerCase().split(' ')[0]);
   const body = text.replace(/^(prenotazione|prenota|appuntamento)\s*/, '').replace(/^(per|di|il|la|cliente)\s+/, '');
   const words = body.split(' ');
